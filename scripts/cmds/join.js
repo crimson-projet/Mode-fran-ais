@@ -1,114 +1,292 @@
 module.exports = {
-  config: {
-    name: "join",
-    version: "3.1",
-    author: "Christus",
-    countDown: 5,
-    role: 2,
-    dev: true,
-    shortDescription: "Rejoindre un groupe dans lequel le bot est présent",
-    longDescription: "Liste paginée des groupes, répondre avec un numéro pour rejoindre, supporte le passage direct à une page ou suivant/précédent.",
-    category: "owner",
-    guide: { en: "{p}{n} [page|next|prev]" },
-  },
+        config: {
+                name: "join",
+                aliases: ["rejoindre"],
+                version: "2.2.0",
+                author: "Brayan Slyde",
+                role: 2,
+                countDown: 5,
+                category: "admin",
+                shortDescription: "Gérer les groupes du bot",
+                longDescription: "Afficher les groupes du bot, ajouter un utilisateur à un groupe ou à tous les groupes, et faire quitter le bot d'un groupe.",
+                guide: {
+                        fr:
+                                "{pn} : afficher les groupes\n" +
+                                "{pn} all : ajouter l'utilisateur à tous les groupes\n" +
+                                "{pn} del <numéro> : faire quitter le bot d'un groupe"
+                }
+        },
 
-  onStart: async function ({ api, event, args }) {
-    try {
-      const groupList = await api.getThreadList(200, null, ["INBOX"]);
-      const filteredList = groupList.filter(g => g.isGroup && g.isSubscribed);
+        onStart: async function ({ api, event, args, message }) {
 
-      if (!filteredList.length) return api.sendMessage("❌ Aucun groupe trouvé.", event.threadID);
+                const header = "🎀 𝑴𝑨𝑹𝑰𝑵 𝑲ＩＴＡＧＡＷＡ";
+                const line = "━━━━━━━━━━━━━━━━━━━━━━";
 
-      const pageSize = 15;
-      const totalPages = Math.ceil(filteredList.length / pageSize);
-      if (!global.joinPage) global.joinPage = {};
-      const currentThread = event.threadID;
+                // ═════════════════════════════
+                // 🗑️ FAIRE QUITTER LE BOT
+                // ═════════════════════════════
+                if (args[0]?.toLowerCase() === "del") {
+                        const targetNumber = parseInt(args[1]);
 
-      let page = 1;
-      if (args[0]) {
-        const input = args[0].toLowerCase();
-        if (input === "next") page = (global.joinPage[currentThread] || 1) + 1;
-        else if (input === "prev") page = (global.joinPage[currentThread] || 1) - 1;
-        else if (input.includes("/")) page = parseInt(input.split("/")[0]) || 1;
-        else page = parseInt(input) || 1;
-      }
+                        if (!args[1] || isNaN(targetNumber)) {
+                                return message.reply(
+                                        `${header}\n${line}\n` +
+                                        `❌ Numéro de groupe invalide.\n\n` +
+                                        `Utilisation : join del <numéro>\n` +
+                                        `Exemple : join del 2\n` +
+                                        `${line}`
+                                );
+                        }
 
-      if (page < 1) page = 1;
-      if (page > totalPages) page = totalPages;
-      global.joinPage[currentThread] = page;
+                        try {
+                                const inbox = await api.getThreadList(100, null, ["INBOX"]);
 
-      const startIndex = (page - 1) * pageSize;
-      const currentGroups = filteredList.slice(startIndex, startIndex + pageSize);
+                                const groupList = inbox.filter(
+                                        group => group.isGroup && group.isSubscribed
+                                );
 
-      const formatted = currentGroups.map((g, i) =>
-        `┃ ${startIndex + i + 1}. 『${g.threadName || "Groupe sans nom"}』\n┃ 👥 ${g.participantIDs.length} membres\n┃ 🆔 ${g.threadID}\n┃`
-      );
+                                const index = targetNumber - 1;
 
-      const message = [
-        "╭─────────────❃",
-        "│ 🤝 REJOINDRE UN GROUPE",
-        "│──────────────────",
-        formatted.join("\n"),
-        "│──────────────────",
-        `│ 📄 Page ${page}/${totalPages} | Total: ${filteredList.length} groupes`,
-        "│ 📌 Maximum de membres par groupe : 250",
-        "╰───────────────✦",
-        "",
-        "👉 Répondez avec le numéro du groupe que vous voulez rejoindre."
-      ].join("\n");
+                                if (index < 0 || index >= groupList.length) {
+                                        return message.reply(
+                                                `${header}\n${line}\n` +
+                                                `❌ Le groupe numéro ${targetNumber} n'existe pas.\n` +
+                                                `📊 Groupes disponibles : ${groupList.length}\n` +
+                                                `${line}`
+                                        );
+                                }
 
-      const sentMessage = await api.sendMessage(message, event.threadID);
-      global.GoatBot.onReply.set(sentMessage.messageID, {
-        commandName: "join",
-        messageID: sentMessage.messageID,
-        author: event.senderID,
-        list: filteredList,
-        page,
-        pageSize
-      });
+                                const selectedGroup = groupList[index];
+                                const groupName =
+                                        selectedGroup.name || "Groupe sans nom";
 
-    } catch (e) {
-      console.error(e);
-      api.sendMessage("⚠️ Erreur lors de la récupération de la liste des groupes.", event.threadID);
-    }
-  },
+                                await api.sendMessage(
+                                        `👋 Le bot quitte ce groupe sur ordre de l'administrateur.`,
+                                        selectedGroup.threadID
+                                );
 
-  onReply: async function ({ api, event, Reply, args }) {
-    const { author, list, page, pageSize } = Reply;
-    if (event.senderID !== author) return;
+                                await api.removeUserFromGroup(
+                                        api.getCurrentUserID(),
+                                        selectedGroup.threadID
+                                );
 
-    const groupIndex = parseInt(args[0], 10);
-    if (isNaN(groupIndex) || groupIndex <= 0) {
-      return api.sendMessage("⚠️ Numéro invalide. Répondez avec un numéro de groupe valide.", event.threadID, event.messageID);
-    }
+                                return message.reply(
+                                        `${header}\n${line}\n` +
+                                        `✅ 𝐆𝐑𝐎𝐔𝐏𝐄 𝐐𝐔𝐈𝐓𝐓𝐄́\n\n` +
+                                        `📌 Groupe : ${groupName}\n` +
+                                        `🔢 Numéro : ${targetNumber}\n` +
+                                        `${line}`
+                                );
 
-    const startIndex = (page - 1) * pageSize;
-    const currentGroups = list.slice(startIndex, startIndex + pageSize);
+                        } catch (error) {
+                                console.error("[JOIN DEL]", error);
 
-    if (groupIndex > currentGroups.length) {
-      return api.sendMessage("⚠️ Numéro hors de portée pour cette page.", event.threadID, event.messageID);
-    }
+                                return message.reply(
+                                        `${header}\n${line}\n` +
+                                        `❌ Impossible de faire quitter ce groupe au bot.\n` +
+                                        `${line}`
+                                );
+                        }
+                }
 
-    try {
-      const selected = currentGroups[groupIndex - 1];
-      const groupID = selected.threadID;
-      const members = await api.getThreadInfo(groupID);
+                // ═════════════════════════════
+                // 🌐 AJOUTER À TOUS LES GROUPES
+                // ═════════════════════════════
+                if (args[0]?.toLowerCase() === "all") {
+                        try {
+                                const inbox = await api.getThreadList(100, null, ["INBOX"]);
 
-      if (members.participantIDs.includes(event.senderID)) {
-        return api.sendMessage(`⚠️ Vous êtes déjà dans 『${selected.threadName}』`, event.threadID, event.messageID);
-      }
-      if (members.participantIDs.length >= 250) {
-        return api.sendMessage(`🚫 Groupe complet : 『${selected.threadName}』`, event.threadID, event.messageID);
-      }
+                                const groupList = inbox.filter(
+                                        group => group.isGroup && group.isSubscribed
+                                );
 
-      await api.addUserToGroup(event.senderID, groupID);
-      api.sendMessage(`✅ Vous avez rejoint 『${selected.threadName}』`, event.threadID, event.messageID);
+                                if (groupList.length === 0) {
+                                        return message.reply(
+                                                `${header}\n${line}\n` +
+                                                `❌ Aucun groupe disponible.\n` +
+                                                `${line}`
+                                        );
+                                }
 
-    } catch (e) {
-      console.error(e);
-      api.sendMessage("⚠️ Échec de l'ajout au groupe. Veuillez réessayer plus tard.", event.threadID, event.messageID);
-    } finally {
-      global.GoatBot.onReply.delete(event.messageID);
-    }
-  },
+                                let success = 0;
+                                let failed = 0;
+
+                                for (const group of groupList) {
+                                        try {
+                                                await api.addUserToGroup(
+                                                        event.senderID,
+                                                        group.threadID
+                                                );
+
+                                                success++;
+                                        } catch (error) {
+                                                failed++;
+                                        }
+                                }
+
+                                return message.reply(
+                                        `${header}\n${line}\n` +
+                                        `🌐 𝐀𝐉𝐎𝐔𝐓 𝐆𝐋𝐎𝐁𝐀𝐋\n\n` +
+                                        `👤 Utilisateur : ${event.senderID}\n` +
+                                        `✅ Ajouts réussis : ${success}\n` +
+                                        `❌ Ajouts refusés : ${failed}\n` +
+                                        `📊 Groupes traités : ${groupList.length}\n` +
+                                        `${line}`
+                                );
+
+                        } catch (error) {
+                                console.error("[JOIN ALL]", error);
+
+                                return message.reply(
+                                        `${header}\n${line}\n` +
+                                        `❌ Impossible de traiter l'ajout global.\n` +
+                                        `${line}`
+                                );
+                        }
+                }
+
+                // ═════════════════════════════
+                // 📋 AFFICHER LES GROUPES
+                // ═════════════════════════════
+                try {
+                        const inbox = await api.getThreadList(100, null, ["INBOX"]);
+
+                        const groupList = inbox.filter(
+                                group => group.isGroup && group.isSubscribed
+                        );
+
+                        if (groupList.length === 0) {
+                                return message.reply(
+                                        `${header}\n${line}\n` +
+                                        `❌ Aucun groupe trouvé.\n` +
+                                        `${line}`
+                                );
+                        }
+
+                        let msg =
+                                `${header}\n` +
+                                `${line}\n` +
+                                `📋 𝐆𝐑𝐎𝐔𝐏𝐄𝐒 𝐃𝐈𝐒𝐏𝐎𝐍𝐈𝐁𝐋𝐄𝐒\n\n`;
+
+                        groupList.forEach((group, index) => {
+                                const name = group.name || "Groupe sans nom";
+
+                                const members = Array.isArray(group.participantIDs)
+                                        ? group.participantIDs.length
+                                        : "?";
+
+                                msg +=
+                                        `【 ${index + 1} 】 ${name}\n` +
+                                        `     Membres : ${members}\n\n`;
+                        });
+
+                        msg +=
+                                `${line}\n` +
+                                `↳ Réponds avec le numéro du groupe pour y être ajouté.\n` +
+                                `↳ Exemple : 3\n\n` +
+                                `↳ ${getCommandExample("join all")}\n` +
+                                `${line}`;
+
+                        return message.reply(msg, (err, info) => {
+                                if (err) {
+                                        console.error("[JOIN REPLY]", err);
+                                        return;
+                                }
+
+                                global.GoatBot.onReply.set(info.messageID, {
+                                        commandName: this.config.name,
+                                        messageID: info.messageID,
+                                        author: event.senderID,
+                                        groupList: groupList.map(group => ({
+                                                threadID: group.threadID,
+                                                name: group.name || "Groupe sans nom"
+                                        }))
+                                });
+                        });
+
+                } catch (error) {
+                        console.error("[JOIN LIST]", error);
+
+                        return message.reply(
+                                `${header}\n${line}\n` +
+                                `❌ Impossible de récupérer les groupes du bot.\n` +
+                                `${line}`
+                        );
+                }
+        },
+
+        // ═════════════════════════════
+        // 💬 GESTION DE LA RÉPONSE
+        // ═════════════════════════════
+        onReply: async function ({ api, event, Reply, message }) {
+
+                const { author, groupList } = Reply;
+
+                const header = "🎀 𝑴𝑨𝑹𝑰𝑵 𝑲ＩＴＡＧＡＷＡ";
+                const line = "━━━━━━━━━━━━━━━━━━━━━━";
+
+                if (event.senderID !== author) {
+                        return message.reply(
+                                `${header}\n${line}\n` +
+                                `❌ Cette sélection ne t'appartient pas.\n` +
+                                `${line}`
+                        );
+                }
+
+                const choice = parseInt(
+                        (event.body || "").trim()
+                );
+
+                if (
+                        isNaN(choice) ||
+                        choice < 1 ||
+                        choice > groupList.length
+                ) {
+                        return message.reply(
+                                `${header}\n${line}\n` +
+                                `❌ Choix invalide.\n\n` +
+                                `Entre un numéro entre 1 et ${groupList.length}.\n` +
+                                `${line}`
+                        );
+                }
+
+                const targetGroup = groupList[choice - 1];
+                const groupName = targetGroup.name || "Groupe sans nom";
+
+                try {
+                        await api.addUserToGroup(
+                                event.senderID,
+                                targetGroup.threadID
+                        );
+
+                        await message.reply(
+                                `${header}\n${line}\n` +
+                                `✅ 𝐀𝐉𝐎𝐔𝐓 𝐑𝐄́𝐔𝐒𝐒𝐈\n\n` +
+                                `👤 Tu as été ajouté au groupe :\n` +
+                                `「 ${groupName} 」\n\n` +
+                                `🔢 Groupe : ${choice}\n` +
+                                `${line}`
+                        );
+
+                } catch (error) {
+                        console.error("[JOIN ADD]", error);
+
+                        await message.reply(
+                                `${header}\n${line}\n` +
+                                `❌ Impossible de t'ajouter au groupe.\n\n` +
+                                `Causes possibles :\n` +
+                                `• Tu es déjà dans le groupe\n` +
+                                `• Facebook bloque l'ajout\n` +
+                                `• Le groupe n'accepte pas les ajouts directs\n` +
+                                `• Le bot n'a plus accès au groupe\n` +
+                                `${line}`
+                        );
+                }
+
+                global.GoatBot.onReply.delete(Reply.messageID);
+        }
 };
+
+function getCommandExample(command) {
+        return `Utilise : ${command}`;
+}

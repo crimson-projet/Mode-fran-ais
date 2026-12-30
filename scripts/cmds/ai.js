@@ -1,233 +1,747 @@
-const axios = require('axios');
-const validUrl = require('valid-url');
-const fs = require('fs');
-const path = require('path');
-const { v4: uuidv4 } = require('uuid');
+const axios = require("axios");
+const fs = require("fs");
+const fsp = require("fs").promises;
+const path = require("path");
 
-const API_ENDPOINT = "https://shizuai.vercel.app/chat";
-const CLEAR_ENDPOINT = "https://shizuai.vercel.app/chat/clear";
-const TMP_DIR = path.join(__dirname, 'tmp');
+const MEMORY_FILE = path.join(__dirname, "marin_memory.json");
 
-if (!fs.existsSync(TMP_DIR)) fs.mkdirSync(TMP_DIR);
+const AI_API_URL =
+    "https://christus-s-apis.vercel.app/api/na/ai/gemini";
 
-const downloadFile = async (url, ext) => {
-  const filePath = path.join(TMP_DIR, `${uuidv4()}.${ext}`);
-  const response = await axios.get(url, { responseType: 'arraybuffer' });
-  fs.writeFileSync(filePath, Buffer.from(response.data));
-  return filePath;
-};
+const IMG2PROMPT_API_URL =
+    "https://smfahim.xyz/ai/img2prompt/v3";
 
-const resetConversation = async (api, event, message) => {
-  api.setMessageReaction("♻️", event.messageID, () => {}, true);
-  try {
-    await axios.delete(`${CLEAR_ENDPOINT}/${event.senderID}`);
-    return message.reply(`✅ Conversation reset for UID: ${event.senderID}`);
-  } catch (error) {
-    console.error('❌ Reset Error:', error.message);
-    return message.reply("❌ Reset failed. Try again.");
-  }
-};
+/* =========================
+   MÉMOIRE
+========================= */
 
-const handleAIRequest = async (api, event, userInput, message, isReply = false) => {
-  const userId = event.senderID;
-  let messageContent = userInput;
-  let imageUrl = null;
-
-  api.setMessageReaction("⏳", event.messageID, () => {}, true);
-
-  if (event.messageReply) {
-    const replyData = event.messageReply;
-    if (replyData.senderID !== global.GoatBot?.botID && replyData.body) {
-      const trimmedReply = replyData.body.length > 300
-        ? replyData.body.slice(0, 300) + "..."
-        : replyData.body;
-      messageContent += `\n\n📌 Reply:\n"${trimmedReply}"`;
-    }
-    const attachment = replyData.attachments?.[0];
-    if (attachment?.type === 'photo') imageUrl = attachment.url;
-  }
-
-  const urlMatch = messageContent.match(/(https?:\/\/[^\s]+)/)?.[0];
-  if (urlMatch && validUrl.isWebUri(urlMatch)) {
-    imageUrl = urlMatch;
-    messageContent = messageContent.replace(urlMatch, '').trim();
-  }
-
-  if (!messageContent && !imageUrl) {
-    api.setMessageReaction("❌", event.messageID, () => {}, true);
-    return message.reply("💬 Provide a message or image.");
-  }
-
-  try {
-    const response = await axios.post(
-      API_ENDPOINT,
-      { uid: userId, message: messageContent, image_url: imageUrl },
-      { timeout: 60000 }
+if (!fs.existsSync(MEMORY_FILE)) {
+    fs.writeFileSync(
+        MEMORY_FILE,
+        JSON.stringify({}, null, 2)
     );
+}
 
-    const {
-      reply: textReply,
-      image_url: genImageUrl,
-      music_data: musicData,
-      video_data: videoData,
-      shotti_data: shotiData,
-      lyrics_data: lyricsData
-    } = response.data;
+async function loadMemory() {
+    try {
+        const data = await fsp.readFile(
+            MEMORY_FILE,
+            "utf8"
+        );
 
-    // ---------------------- MODIFICATIONS DEMANDÉES ----------------------
-    let finalReply = textReply || '✅ AI Response:';
+        const memory = JSON.parse(data);
 
-    // Remplacer le créateur
-    finalReply = finalReply
-      .replace(/Heck.ai/gi, "Christus")
-      .replace(/Aryan/gi, "Christus");
-
-    // Remplacer Shizu / Shizuka par Camila AI ou seth Bot
-    finalReply = finalReply
-      .replace(/🎀\s*𝗦𝗵𝗶𝘇𝘂/gi, "(◕‿◕) 𝑪𝑨𝑴𝑰𝑳𝑨 𝑩𝑶𝑻")
-      .replace(/Shizu AI/gi, "Camila AI")
-      .replace(/Shizuka AI/gi, "Camila AI")
-      .replace(/Shizuka/gi, "Camila AI")
-      .replace(/Shizu/gi, "Camila AI");
-
-    // Phrase d’introduction transformée
-    finalReply = finalReply.replace(
-      /Je suis Shizuka AI, un assistant intelligent, poli et utile créé par seth doom\./gi,
-      "Je suis Camila AI, une assistante intelligente, polie et utile créé par seth doom."
-    );
-    // ---------------------------------------------------------------------
-
-    const attachments = [];
-
-    if (genImageUrl) {
-      try {
-        attachments.push(fs.createReadStream(await downloadFile(genImageUrl, 'jpg')));
-      } catch {
-        finalReply += '\n🖼️ Image download failed.';
-      }
-    }
-
-    if (musicData?.downloadUrl) {
-      try {
-        attachments.push(fs.createReadStream(await downloadFile(musicData.downloadUrl, 'mp3')));
-      } catch {
-        finalReply += '\n🎵 Music download failed.';
-      }
-    }
-
-    if (videoData?.downloadUrl) {
-      try {
-        attachments.push(fs.createReadStream(await downloadFile(videoData.downloadUrl, 'mp4')));
-      } catch {
-        finalReply += '\n🎬 Video download failed.';
-      }
-    }
-
-    if (shotiData?.videoUrl) {
-      try {
-        attachments.push(fs.createReadStream(await downloadFile(shotiData.videoUrl, 'mp4')));
-      } catch {
-        finalReply += '\n🎬 Shoti video download failed.';
-      }
-    }
-
-    if (lyricsData) {
-      try {
-        const maxLength = 1500;
-        let lyricsText = lyricsData.lyrics;
-        if (lyricsText.length > maxLength) {
-          lyricsText = lyricsText.substring(0, maxLength) + '... [truncated]';
+        if (
+            !memory ||
+            typeof memory !== "object" ||
+            Array.isArray(memory)
+        ) {
+            return {};
         }
-        finalReply += `\n\n🎵 Lyrics for "${lyricsData.track_name}":\n${lyricsText}`;
-      } catch {
-        finalReply += '\n📝 Lyrics processing failed.';
-      }
+
+        return memory;
+    } catch {
+        return {};
+    }
+}
+
+async function saveMemory(memory) {
+    await fsp.writeFile(
+        MEMORY_FILE,
+        JSON.stringify(memory, null, 2)
+    );
+}
+
+/* =========================
+   NOM UTILISATEUR
+========================= */
+
+async function getName(api, uid) {
+    try {
+        const info = await api.getUserInfo(uid);
+
+        return (
+            info?.[uid]?.name ||
+            "Utilisateur"
+        );
+    } catch {
+        return "Utilisateur";
+    }
+}
+
+/* =========================
+   IMAGES
+========================= */
+
+function extractImageUrls(event) {
+    const urls = [];
+
+    for (const att of event?.attachments || []) {
+        if (
+            (
+                att.type === "photo" ||
+                att.type === "image"
+            ) &&
+            att.url
+        ) {
+            urls.push(att.url);
+        }
     }
 
-    const sentMessage = await message.reply({
-      body: finalReply,
-      attachment: attachments.length > 0 ? attachments : undefined
-    });
-
-    if (sentMessage && sentMessage.messageID) {
-      global.GoatBot.onReply.set(sentMessage.messageID, {
-        commandName: 'ai',
-        messageID: sentMessage.messageID,
-        author: userId
-      });
+    for (
+        const att of
+        event?.messageReply?.attachments || []
+    ) {
+        if (
+            (
+                att.type === "photo" ||
+                att.type === "image"
+            ) &&
+            att.url
+        ) {
+            urls.push(att.url);
+        }
     }
 
-    api.setMessageReaction("✅", event.messageID, () => {}, true);
+    return [...new Set(urls)];
+}
 
-  } catch (error) {
-    console.error("❌ API Error:", error.response?.data || error.message);
-    api.setMessageReaction("❌", event.messageID, () => {}, true);
+/* =========================
+   ANALYSE IMAGE
+========================= */
 
-    let errorMessage = "⚠️ AI Error:\n\n";
-    if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
-      errorMessage += "⏱️ Timeout. Try again.";
-    } else if (error.response?.status === 429) {
-      errorMessage += "🚦 Too many requests. Slow down.";
-    } else {
-      errorMessage += "❌ Unexpected error: " + (error.message || 'No details');
+async function analyzeImage(imageUrl) {
+    try {
+        const response = await axios.get(
+            IMG2PROMPT_API_URL,
+            {
+                params: {
+                    imageUrl,
+                    language: "fr",
+                    model: 0
+                },
+                timeout: 60000
+            }
+        );
+
+        const data = response.data;
+
+        if (
+            data?.success &&
+            typeof data?.prompt === "string"
+        ) {
+            return data.prompt;
+        }
+
+        if (
+            typeof data?.prompt === "string"
+        ) {
+            return data.prompt;
+        }
+
+        if (
+            typeof data?.result?.prompt === "string"
+        ) {
+            return data.result.prompt;
+        }
+
+        if (
+            typeof data?.result === "string"
+        ) {
+            return data.result;
+        }
+
+        return null;
+
+    } catch (error) {
+
+        console.log(
+            "❌ Analyse image :",
+            error.message
+        );
+
+        return null;
     }
+}
 
-    return message.reply(errorMessage);
-  }
-};
+/* =========================
+   RECHERCHE WEB
+========================= */
+
+async function searchWeb(query) {
+    try {
+
+        const response = await axios.get(
+            "https://www.google.com/search",
+            {
+                params: {
+                    q: query,
+                    hl: "fr"
+                },
+                headers: {
+                    "User-Agent":
+                        "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36"
+                },
+                timeout: 20000
+            }
+        );
+
+        const html = response.data;
+
+        const text = html
+            .replace(
+                /<script[\s\S]*?<\/script>/gi,
+                " "
+            )
+            .replace(
+                /<style[\s\S]*?<\/style>/gi,
+                " "
+            )
+            .replace(
+                /<[^>]+>/g,
+                " "
+            )
+            .replace(
+                /\s+/g,
+                " "
+            )
+            .trim();
+
+        return text.substring(0, 12000);
+
+    } catch (error) {
+
+        console.log(
+            "❌ Recherche Web :",
+            error.message
+        );
+
+        return null;
+    }
+}
+
+/* =========================
+   DÉTECTION RECHERCHE
+========================= */
+
+function needsWebSearch(prompt) {
+
+    const words = [
+        "cherche",
+        "recherche",
+        "internet",
+        "web",
+        "info",
+        "information",
+        "informations",
+        "c'est quoi",
+        "c’est quoi",
+        "qui est",
+        "quel est",
+        "quelle est",
+        "prix",
+        "date",
+        "origine",
+        "histoire",
+        "actualité",
+        "actuel",
+        "actuelle",
+        "récent",
+        "récente",
+        "vérifie",
+        "vérifier",
+        "confirme",
+        "confirmer",
+        "identifie",
+        "identifier",
+        "nom",
+        "marque",
+        "modèle",
+        "produit",
+        "personnage",
+        "lieu"
+    ];
+
+    const lower =
+        prompt.toLowerCase();
+
+    return words.some(
+        word => lower.includes(word)
+    );
+}
+
+/* =========================
+   COMMANDE
+========================= */
 
 module.exports = {
-  config: {
-    name: 'ai',
-    aliases: [],
-    version: '2.0.0',
-    author: 'Christus',
-    role: 0,
-    category: 'ai',
-    longDescription: {
-      en: 'Advanced AI with image gen, music/video, lyrics, and Shoti'
+
+    config: {
+        name: "ai",
+        version: "18.2",
+        author: "CRIMSON D-SHADOW",
+        countDown: 3,
+        role: 0,
+        category: "ai",
+
+        aliases: [
+            "marin",
+            "gpt",
+            "ai"
+        ]
     },
-    guide: {
-      en: `.ai [your message]  
-• 🤖 Chat, 🎨 Image, 🎵 Music, 🎬 Video  
-• 🎵 Lyrics: "lyrics [song name]"  
-• 🎬 Shoti: "shoti" for random TikTok  
-• 🔄 Reply "clear" to reset conversation  
-• 💬 Works in chat: "ai [message]"`
-    }
-  },
 
-  onStart: async function ({ api, event, args, message }) {
-    const userInput = args.join(' ').trim();
-    if (!userInput) return message.reply("❗ Please enter a message.");
-    
-    if (['clear', 'reset'].includes(userInput.toLowerCase())) {
-      return await resetConversation(api, event, message);
-    }
-    
-    return await handleAIRequest(api, event, userInput, message);
-  },
+    /* =========================
+       ON START
+    ========================= */
 
-  onReply: async function ({ api, event, Reply, message }) {
-    if (event.senderID !== Reply.author) return;
-    
-    const userInput = event.body?.trim();
-    if (!userInput) return;
-    
-    if (['clear', 'reset'].includes(userInput.toLowerCase())) {
-      return await resetConversation(api, event, message);
-    }
-    
-    return await handleAIRequest(api, event, userInput, message, true);
-  },
+    onStart: async function ({
+        api,
+        event,
+        message,
+        args
+    }) {
 
-  onChat: async function ({ api, event, message }) {
-    const body = event.body?.trim();
-    if (!body?.toLowerCase().startsWith('ai ')) return;
-    
-    const userInput = body.slice(3).trim();
-    if (!userInput) return;
-    
-    return await handleAIRequest(api, event, userInput, message);
-  }
+        const prompt =
+            args.join(" ").trim();
+
+        await this.process(
+            api,
+            event,
+            message,
+            prompt
+        );
+    },
+
+    /* =========================
+       ON CHAT
+    ========================= */
+
+    onChat: async function ({
+        api,
+        event,
+        message
+    }) {
+
+        const body =
+            event?.body || "";
+
+        if (
+            !/^(marin|marine|box)\b/i.test(body)
+        ) {
+            return;
+        }
+
+        const prompt =
+            body
+                .replace(
+                    /^(marin|marine|box)\b/i,
+                    ""
+                )
+                .trim();
+
+        await this.process(
+            api,
+            event,
+            message,
+            prompt
+        );
+    },
+
+    /* =========================
+       ON REPLY
+    ========================= */
+
+    onReply: async function ({
+        api,
+        event,
+        message,
+        Reply
+    }) {
+
+        const prompt =
+            event?.body?.trim() || "";
+
+        const previousImages =
+            Array.isArray(Reply?.imageUrls)
+                ? Reply.imageUrls
+                : [];
+
+        await this.process(
+            api,
+            event,
+            message,
+            prompt,
+            previousImages
+        );
+    },
+
+    /* =========================
+       PROCESS
+    ========================= */
+
+    process: async function (
+        api,
+        event,
+        message,
+        prompt,
+        previousImages = []
+    ) {
+
+        try {
+
+            const uid =
+                event.senderID;
+
+            const CREATOR_UID = "61596092882423";
+            const isCreator = (uid === CREATOR_UID);
+
+            const name =
+                await getName(
+                    api,
+                    uid
+                );
+
+            /* =====================
+               RÉCUPÉRER LES IMAGES
+            ===================== */
+
+            let imageUrls =
+                extractImageUrls(event);
+
+            if (
+                imageUrls.length === 0 &&
+                Array.isArray(previousImages)
+            ) {
+                imageUrls =
+                    previousImages;
+            }
+
+            /* =====================
+               ANALYSE
+            ===================== */
+
+            let imageContext = "";
+
+            if (
+                imageUrls.length > 0
+            ) {
+
+                const descriptions = [];
+
+                for (
+                    const imageUrl of imageUrls
+                ) {
+
+                    const description =
+                        await analyzeImage(
+                            imageUrl
+                        );
+
+                    if (description) {
+                        descriptions.push(
+                            description
+                        );
+                    }
+                }
+
+                if (
+                    descriptions.length > 0
+                ) {
+
+                    imageContext = `
+📸 ANALYSE DE L'IMAGE
+
+${descriptions.join("\n\n")}
+
+Utilise cette analyse pour
+comprendre ce qui apparaît
+dans l'image.
+`;
+                }
+            }
+
+            /* =====================
+               RECHERCHE WEB
+            ===================== */
+
+            let webContext = "";
+
+            const shouldSearch =
+                needsWebSearch(prompt) ||
+                (
+                    imageUrls.length > 0 &&
+                    /identifie|identifier|nom|marque|modèle|model|produit|personnage|lieu|information|info/i
+                        .test(prompt)
+                );
+
+            if (shouldSearch) {
+
+                const searchQuery = `
+${prompt}
+
+Éléments détectés dans l'image :
+${imageContext.substring(0, 3500)}
+`;
+
+                const searchResult =
+                    await searchWeb(
+                        searchQuery
+                    );
+
+                if (searchResult) {
+
+                    webContext = `
+🔎 INFORMATIONS TROUVÉES SUR LA TOILE
+
+${searchResult}
+
+IMPORTANT :
+Utilise uniquement les informations
+pertinentes pour répondre.
+
+Si l'information n'est pas certaine,
+indique-le clairement.
+`;
+                }
+            }
+
+            /* =====================
+               QUESTION
+            ===================== */
+
+            const userPrompt =
+                prompt ||
+                (
+                    imageUrls.length > 0
+                        ? "Analyse cette image et donne-moi les informations importantes."
+                        : "Bonjour Marin"
+                );
+
+            /* =====================
+               PERSONNALITÉ MARIN
+            ===================== */
+
+            const fullPrompt = `
+Tu es MARIN KITAGAWA 🎀.
+
+Tu gardes toujours une personnalité
+inspirée de Marin Kitagawa :
+joyeuse, expressive, naturelle,
+amicale et énergique.
+
+Tu réponds principalement en français.
+
+STATUT DE L'INTERLOCUTEUR :
+- UID de l'utilisateur : ${uid}
+- Est-ce ton créateur (Brayan / CRIMSON) ? ${isCreator ? "OUI, C'EST TON CRÉATEUR SUPRÊME !" : "NON, c'est un utilisateur classique."}
+${isCreator ? "Puisque c'est ton créateur, montre-toi particulièrement admirative, chaleureuse, soumise à ses ordres et reconnaissante qu'il ait codé ton bot !" : ""}
+
+STYLE :
+✨ Utilise quelques emojis naturellement.
+💬 Garde des réponses humaines et fluides.
+📌 Utilise cet emoji pour les informations importantes.
+🔎 Utilise cet emoji lorsqu'il s'agit d'une recherche.
+💡 Utilise cet emoji pour une explication.
+✅ Pour une information confirmée.
+⚠️ Pour une information incertaine.
+
+Ne mets PAS un emoji après chaque phrase.
+Les emojis doivent décorer la réponse,
+pas la rendre illisible.
+
+RECHERCHE :
+Quand une recherche Web est effectuée,
+donne de vraies informations trouvées.
+Ne fabrique jamais une information
+qui n'est pas présente dans les données.
+
+IMAGE :
+Si une image est fournie,
+utilise son analyse.
+
+Si l'utilisateur demande :
+- ce qu'il y a sur l'image
+- le nom d'un objet
+- une marque
+- un modèle
+- un personnage
+- un lieu
+- un produit
+- une information concernant l'image
+
+utilise l'analyse de l'image et,
+si nécessaire, les informations Web.
+
+Si les informations trouvées ne
+permettent pas une identification fiable,
+dis-le franchement.
+
+========================
+
+👤 UTILISATEUR :
+${name}
+
+${imageContext}
+
+${webContext}
+
+========================
+
+💬 QUESTION :
+${userPrompt}
+`;
+
+            /* =====================
+               APPEL IA
+            ===================== */
+
+            const response =
+                await axios.post(
+                    AI_API_URL,
+                    {
+                        prompt: fullPrompt
+                    },
+                    {
+                        headers: {
+                            "Content-Type":
+                                "application/json"
+                        },
+                        timeout: 60000
+                    }
+                );
+
+            const data =
+                response.data;
+
+            let answer = null;
+
+            if (
+                typeof data?.result?.answer ===
+                "string"
+            ) {
+                answer =
+                    data.result.answer;
+            } else if (
+                typeof data?.result ===
+                "string"
+            ) {
+                answer =
+                    data.result;
+            } else if (
+                typeof data?.answer ===
+                "string"
+            ) {
+                answer =
+                    data.answer;
+            }
+
+            if (!answer) {
+                throw new Error(
+                    "L'API IA n'a renvoyé aucune réponse valide."
+                );
+            }
+
+            /* =====================
+               MÉMOIRE
+            ===================== */
+
+            const memory =
+                await loadMemory();
+
+            if (
+                !Array.isArray(memory[uid])
+            ) {
+                memory[uid] = [];
+            }
+
+            memory[uid].push({
+                user: userPrompt,
+                assistant: answer,
+                timestamp: Date.now()
+            });
+
+            if (
+                memory[uid].length > 20
+            ) {
+                memory[uid] =
+                    memory[uid].slice(-20);
+            }
+
+            await saveMemory(
+                memory
+            );
+
+            /* =====================
+               STYLE FINAL
+            ===================== */
+
+            const decoratedAnswer =
+`🎀 𝑴𝑨𝑹𝑰𝑵 𝑲𝑰𝑻𝑨𝑮𝑨𝑾𝑨
+━━━━━━━━━━━━━━━━━━━━━━
+${answer}`;
+
+            const sent =
+                await message.reply(
+                    decoratedAnswer
+                );
+
+            /* =====================
+               CONSERVER L'IMAGE
+            ===================== */
+
+            if (
+                sent?.messageID &&
+                global.GoatBot?.onReply
+            ) {
+
+                global.GoatBot.onReply.set(
+                    sent.messageID,
+                    {
+                        commandName:
+                            this.config.name,
+
+                        author:
+                            uid,
+
+                        imageUrls:
+                            imageUrls
+                    }
+                );
+            }
+
+        } catch (error) {
+
+            console.log(
+                "\n========== MARIN ERROR =========="
+            );
+
+            console.log(
+                "MESSAGE :",
+                error?.message
+            );
+
+            console.log(
+                "STATUS :",
+                error?.response?.status
+            );
+
+            console.log(
+                "DATA :",
+                error?.response?.data
+            );
+
+            console.log(
+                "=================================\n"
+            );
+
+            await message.reply(
+`🎀 𝑴𝑨𝑹𝑰𝑵 𝑲𝑰𝑻𝑨𝑮𝑨𝑾𝑨
+━━━━━━━━━━━━━━━━━━━━━━
+❌ Une erreur est survenue.
+
+${error?.message || "Erreur inconnue"}`
+            );
+        }
+    }
 };

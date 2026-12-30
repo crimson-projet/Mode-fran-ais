@@ -4,6 +4,51 @@ const fs = require('fs-extra');
 const path = require('path');
 const { getStreamFromURL } = global.utils;
 
+function emojiToURL(emoji) {
+  const code = [...emoji].map(c => c.codePointAt(0).toString(16)).join("-");
+  return `https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/${code}.png`;
+}
+
+async function drawEmoji(ctx, emoji, x, y, size) {
+  try {
+    const img = await loadImage(emojiToURL(emoji));
+    ctx.drawImage(img, x, y, size, size);
+  } catch (e) {}
+}
+
+async function drawTextWithEmojis(ctx, text, x, y, font, emojiSize = null) {
+  ctx.save();
+  ctx.font = font;
+  const emojiSizePx = emojiSize || parseInt(font.match(/\d+/)) || 30;
+  const emojiRegex = /(\p{Emoji_Presentation}|\p{Extended_Pictographic})/gu;
+  const segments = [];
+  let lastIndex = 0;
+  let match;
+  while ((match = emojiRegex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      segments.push({ type: 'text', value: text.slice(lastIndex, match.index) });
+    }
+    segments.push({ type: 'emoji', value: match[0] });
+    lastIndex = emojiRegex.lastIndex;
+  }
+  if (lastIndex < text.length) {
+    segments.push({ type: 'text', value: text.slice(lastIndex) });
+  }
+  let currentX = x;
+  for (const seg of segments) {
+    if (seg.type === 'text') {
+      ctx.fillText(seg.value, currentX, y);
+      const metrics = ctx.measureText(seg.value);
+      currentX += metrics.width;
+    } else {
+      await drawEmoji(ctx, seg.value, currentX, y - emojiSizePx, emojiSizePx);
+      currentX += emojiSizePx;
+    }
+  }
+  ctx.restore();
+  return currentX;
+}
+
 async function generatePinterestCanvas(imageObjects, query, page, totalPages) {
   const canvasWidth = 800;
   const canvasHeight = 1600;
@@ -16,11 +61,11 @@ async function generatePinterestCanvas(imageObjects, query, page, totalPages) {
   ctx.fillStyle = '#ffffff';
   ctx.font = '24px Arial';
   ctx.textAlign = 'left';
-  ctx.fillText('🔍 Recherche Pinterest', 20, 45);
+  await drawTextWithEmojis(ctx, '🔍 Recherche Pinterest', 20, 45, '24px Arial', 28);
 
   ctx.font = '16px Arial';
   ctx.fillStyle = '#b0b0b0';
-  ctx.fillText(`Résultats de recherche pour "${query}", affichant jusqu'à ${imageObjects.length} images.`, 20, 75);
+  await drawTextWithEmojis(ctx, `Résultats de recherche pour "${query}", affichant jusqu'à ${imageObjects.length} images.`, 20, 75, '16px Arial', 18);
 
   const numColumns = 3;
   const padding = 15;
@@ -43,7 +88,7 @@ async function generatePinterestCanvas(imageObjects, query, page, totalPages) {
   if (successful.length === 0) {
     ctx.fillStyle = '#ff6666';
     ctx.font = '16px Arial';
-    ctx.fillText(`Aucune image n'a pu être chargée pour cette page.`, 20, 110);
+    await drawTextWithEmojis(ctx, `Aucune image n'a pu être chargée pour cette page.`, 20, 110, '16px Arial', 18);
     const outputPath = path.join(__dirname, 'cache', `pinterest_page_${Date.now()}.png`);
     await fs.ensureDir(path.dirname(outputPath));
     const buffer = canvas.toBuffer('image/png');
@@ -93,7 +138,7 @@ async function generatePinterestCanvas(imageObjects, query, page, totalPages) {
   ctx.font = 'bold 18px Arial';
   ctx.textAlign = 'center';
   const footerY = Math.max(...columnHeights) + 40;
-  ctx.fillText(`Anchestor - Page ${page}/${totalPages}`, canvasWidth / 2, footerY);
+  await drawTextWithEmojis(ctx, `Anchestor - Page ${page}/${totalPages}`, canvasWidth / 2, footerY, 'bold 18px Arial', 20);
 
   const outputPath = path.join(__dirname, 'cache', `pinterest_page_${Date.now()}.png`);
   await fs.ensureDir(path.dirname(outputPath));
@@ -139,7 +184,7 @@ module.exports = {
 
       processingMessage = await message.reply("🔍 Recherche sur Pinterest...");
 
-      const res = await axios.get(`https://egret-driving-cattle.ngrok-free.app/api/pin?query=${encodeURIComponent(query)}&num=90`);
+      const res = await axios.get(`https://pinterest-api-sand.vercel.app/api/pin?query=${encodeURIComponent(query)}&num=90`);
       const allImageUrls = res.data.results || [];
 
       if (allImageUrls.length === 0) {
@@ -152,7 +197,7 @@ module.exports = {
         const streams = await Promise.all(urls.map(url => getStreamFromURL(url).catch(() => null)));
         const validStreams = streams.filter(s => s);
 
-        if (processingMessage) await message.unsend(processagingMessage.messageID).catch(() => { });
+        if (processingMessage) await message.unsend(processingMessage.messageID).catch(() => { });
 
         return message.reply({
           body: `Voici ${validStreams.length} image(s) pour "${query}" :`,

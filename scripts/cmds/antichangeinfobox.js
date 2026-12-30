@@ -1,170 +1,203 @@
 const { getStreamFromURL, uploadImgbb } = global.utils;
 
 module.exports = {
-  config: {
-    name: "antichangeinfobox",
-    version: "1.9",
-    author: "NTKhang",
-    countDown: 5,
-    role: 0,
-    description: {
-      fr: "Activer ou désactiver la protection contre les changements d'informations de votre groupe",
-    },
-    category: "box chat",
-    guide: {
-      fr: "   {pn} avt [on | off]: protéger contre le changement d'avatar du groupe"
-        + "\n   {pn} name [on | off]: protéger contre le changement de nom du groupe"
-        + "\n   {pn} nickname [on | off]: protéger contre le changement de surnom des membres"
-        + "\n   {pn} theme [on | off]: protéger contre le changement de thème du groupe"
-        + "\n   {pn} emoji [on | off]: protéger contre le changement d'emoji du groupe",
-    }
-  },
+        config: {
+                name: "antichangeinfobox",
+                version: "2.0",
+                author: "CRIMSON 🩵🪽",
+                countDown: 5,
+                role: 0,
+                description: "Active ou désactive la protection des informations du groupe.",
+                category: "box chat",
+                guide: {
+                        fr: "{pn} avt [on/off] : protéger l'avatar du groupe"
+                                + "\n{pn} name [on/off] : protéger le nom du groupe"
+                                + "\n{pn} nickname [on/off] : protéger les surnoms"
+                                + "\n{pn} theme [on/off] : protéger le thème"
+                                + "\n{pn} emoji [on/off] : protéger l'emoji du groupe"
+                }
+        },
 
-  langs: {
-    fr: {
-      antiChangeAvatarOn: "✅ Protection activée contre le changement d'avatar du groupe",
-      antiChangeAvatarOff: "❌ Protection désactivée contre le changement d'avatar du groupe",
-      missingAvt: "⚠️ Aucun avatar défini pour ce groupe",
-      antiChangeNameOn: "✅ Protection activée contre le changement de nom du groupe",
-      antiChangeNameOff: "❌ Protection désactivée contre le changement de nom du groupe",
-      antiChangeNicknameOn: "✅ Protection activée contre le changement de surnom des membres",
-      antiChangeNicknameOff: "❌ Protection désactivée contre le changement de surnom des membres",
-      antiChangeThemeOn: "✅ Protection activée contre le changement de thème du groupe",
-      antiChangeThemeOff: "❌ Protection désactivée contre le changement de thème du groupe",
-      antiChangeEmojiOn: "✅ Protection activée contre le changement d'emoji du groupe",
-      antiChangeEmojiOff: "❌ Protection désactivée contre le changement d'emoji du groupe",
-      antiChangeAvatarAlreadyOn: "⚠️ La protection contre le changement d'avatar est déjà activée",
-      antiChangeAvatarAlreadyOnButMissingAvt: "⚠️ Protection activée, mais aucun avatar n'est défini pour ce groupe",
-      antiChangeNameAlreadyOn: "⚠️ La protection contre le changement de nom est déjà activée",
-      antiChangeNicknameAlreadyOn: "⚠️ La protection contre le changement de surnom est déjà activée",
-      antiChangeThemeAlreadyOn: "⚠️ La protection contre le changement de thème est déjà activée",
-      antiChangeEmojiAlreadyOn: "⚠️ La protection contre le changement d'emoji est déjà activée"
-    }
-  },
+        langs: {
+                fr: {
+                        header: "🎀 𝑴𝑨𝑹𝑰𝑵 𝑲𝑰𝑻𝑨𝑮𝑨𝑾𝑨\n━━━━━━━━━━━━━━━━━━",
+                        antiChangeAvatarOn: "✅ Protection de l'avatar activée !",
+                        antiChangeAvatarOff: "🔓 Protection de l'avatar désactivée !",
+                        missingAvt: "❌ Aucun avatar n'est défini pour ce groupe.",
+                        antiChangeNameOn: "✅ Protection du nom activée !",
+                        antiChangeNameOff: "🔓 Protection du nom désactivée !",
+                        antiChangeNicknameOn: "✅ Protection des surnoms activée !",
+                        antiChangeNicknameOff: "🔓 Protection des surnoms désactivée !",
+                        antiChangeThemeOn: "✅ Protection du thème activée !",
+                        antiChangeThemeOff: "🔓 Protection du thème désactivée !",
+                        antiChangeEmojiOn: "✅ Protection de l'emoji activée !",
+                        antiChangeEmojiOff: "🔓 Protection de l'emoji désactivée !",
+                        antiChangeAvatarAlreadyOn: "⚠️ L'avatar du groupe a été modifié ! Restauration en cours...",
+                        antiChangeAvatarAlreadyOnButMissingAvt: "⚠️ Impossible de restaurer l'avatar : aucun avatar de référence n'est disponible.",
+                        antiChangeNameAlreadyOn: "⚠️ Le nom du groupe a été modifié ! Restauration en cours...",
+                        antiChangeNicknameAlreadyOn: "⚠️ Un surnom a été modifié ! Restauration en cours...",
+                        antiChangeThemeAlreadyOn: "⚠️ Le thème du groupe a été modifié ! Restauration en cours...",
+                        antiChangeEmojiAlreadyOn: "⚠️ L'emoji du groupe a été modifié ! Restauration en cours...",
+                        invalidType: "❌ Type invalide. Utilise : avt, name, nickname, theme ou emoji.",
+                        invalidState: "❌ État invalide. Utilise on ou off."
+                }
+        },
 
-  onStart: async function ({ message, event, args, threadsData, getLang }) {
-    if (!["on", "off"].includes(args[1])) return message.SyntaxError();
+        onStart: async function ({ message, event, args, threadsData, getLang }) {
+                const { threadID } = event;
+                const type = (args[0] || "").toLowerCase();
+                const state = (args[1] || "").toLowerCase();
 
-    const { threadID } = event;
-    const dataAntiChangeInfoBox = await threadsData.get(threadID, "data.antiChangeInfoBox", {});
+                if (!["on", "off"].includes(state))
+                        return message.reply(`${getLang("header")}\n${getLang("invalidState")}`);
 
-    async function checkAndSaveData(key, data) {
-      if (args[1] === "off") delete dataAntiChangeInfoBox[key];
-      else dataAntiChangeInfoBox[key] = data;
+                const keyMap = {
+                        avt: "avatar",
+                        avatar: "avatar",
+                        image: "avatar",
+                        name: "name",
+                        nickname: "nickname",
+                        theme: "theme",
+                        emoji: "emoji"
+                };
 
-      await threadsData.set(threadID, dataAntiChangeInfoBox, "data.antiChangeInfoBox");
-      message.reply(getLang(`antiChange${key.slice(0, 1).toUpperCase()}${key.slice(1)}${args[1].slice(0, 1).toUpperCase()}${args[1].slice(1)}`));
-    }
+                const key = keyMap[type];
+                if (!key)
+                        return message.reply(`${getLang("header")}\n${getLang("invalidType")}`);
 
-    switch (args[0]) {
-      case "avt":
-      case "avatar":
-      case "image": {
-        const { imageSrc } = await threadsData.get(threadID);
-        if (!imageSrc) return message.reply(getLang("missingAvt"));
-        const newImageSrc = await uploadImgbb(imageSrc);
-        await checkAndSaveData("avatar", newImageSrc.image.url);
-        break;
-      }
-      case "name": {
-        const { threadName } = await threadsData.get(threadID);
-        await checkAndSaveData("name", threadName);
-        break;
-      }
-      case "nickname": {
-        const { members } = await threadsData.get(threadID);
-        await checkAndSaveData(
-          "nickname",
-          members.map(u => ({ [u.userID]: u.nickname })).reduce((a, b) => ({ ...a, ...b }), {})
-        );
-        break;
-      }
-      case "theme": {
-        const { threadThemeID } = await threadsData.get(threadID);
-        await checkAndSaveData("theme", threadThemeID);
-        break;
-      }
-      case "emoji": {
-        const { emoji } = await threadsData.get(threadID);
-        await checkAndSaveData("emoji", emoji);
-        break;
-      }
-      default:
-        return message.SyntaxError();
-    }
-  },
+                const data = await threadsData.get(threadID, "data.antiChangeInfoBox", {});
 
-  onEvent: async function ({ message, event, threadsData, role, api, getLang }) {
-    const { threadID, logMessageType, logMessageData, author } = event;
-    const dataAntiChange = await threadsData.get(threadID, "data.antiChangeInfoBox", {});
+                if (state === "off") {
+                        delete data[key];
+                        await threadsData.set(threadID, data, "data.antiChangeInfoBox");
+                        return message.reply(`${getLang("header")}\n${getLang(`antiChange${key[0].toUpperCase()}${key.slice(1)}Off`)}`);
+                }
 
-    switch (logMessageType) {
-      case "log:thread-image": {
-        if (!dataAntiChange.avatar || role >= 1) return;
-        return async function () {
-          if (api.getCurrentUserID() !== author) {
-            if (dataAntiChange.avatar !== "REMOVE") {
-              message.reply(getLang("antiChangeAvatarAlreadyOn"));
-              api.changeGroupImage(await getStreamFromURL(dataAntiChange.avatar), threadID);
-            } else {
-              message.reply(getLang("antiChangeAvatarAlreadyOnButMissingAvt"));
-            }
-          } else {
-            const imageSrc = logMessageData.url;
-            if (!imageSrc) return await threadsData.set(threadID, "REMOVE", "data.antiChangeInfoBox.avatar");
-            const newImageSrc = await uploadImgbb(imageSrc);
-            await threadsData.set(threadID, newImageSrc.image.url, "data.antiChangeInfoBox.avatar");
-          }
-        };
-      }
-      case "log:thread-name": {
-        if (!dataAntiChange.hasOwnProperty("name") || role >= 1) return;
-        return async function () {
-          if (api.getCurrentUserID() !== author) {
-            message.reply(getLang("antiChangeNameAlreadyOn"));
-            api.setTitle(dataAntiChange.name, threadID);
-          } else {
-            const threadName = logMessageData.name;
-            await threadsData.set(threadID, threadName, "data.antiChangeInfoBox.name");
-          }
-        };
-      }
-      case "log:user-nickname": {
-        if (!dataAntiChange.hasOwnProperty("nickname") || role >= 1) return;
-        return async function () {
-          const { nickname, participant_id } = logMessageData;
-          if (api.getCurrentUserID() !== author) {
-            message.reply(getLang("antiChangeNicknameAlreadyOn"));
-            api.changeNickname(dataAntiChange.nickname[participant_id], threadID, participant_id);
-          } else {
-            await threadsData.set(threadID, nickname, `data.antiChangeInfoBox.nickname.${participant_id}`);
-          }
-        };
-      }
-      case "log:thread-color": {
-        if (!dataAntiChange.hasOwnProperty("theme") || role >= 1) return;
-        return async function () {
-          if (api.getCurrentUserID() !== author) {
-            message.reply(getLang("antiChangeThemeAlreadyOn"));
-            api.changeThreadColor(dataAntiChange.theme || "196241301102133", threadID);
-          } else {
-            const threadThemeID = logMessageData.theme_id;
-            await threadsData.set(threadID, threadThemeID, "data.antiChangeInfoBox.theme");
-          }
-        };
-      }
-      case "log:thread-icon": {
-        if (!dataAntiChange.hasOwnProperty("emoji") || role >= 1) return;
-        return async function () {
-          if (api.getCurrentUserID() !== author) {
-            message.reply(getLang("antiChangeEmojiAlreadyOn"));
-            api.changeThreadEmoji(dataAntiChange.emoji, threadID);
-          } else {
-            const threadEmoji = logMessageData.thread_icon;
-            await threadsData.set(threadID, threadEmoji, "data.antiChangeInfoBox.emoji");
-          }
-        };
-      }
-    }
-  }
+                let savedValue;
+
+                switch (key) {
+                        case "avatar": {
+                                const { imageSrc } = await threadsData.get(threadID);
+                                if (!imageSrc)
+                                        return message.reply(`${getLang("header")}\n${getLang("missingAvt")}`);
+
+                                const uploaded = await uploadImgbb(imageSrc);
+                                savedValue = uploaded.image.url;
+                                break;
+                        }
+                        case "name": {
+                                const { threadName } = await threadsData.get(threadID);
+                                savedValue = threadName;
+                                break;
+                        }
+                        case "nickname": {
+                                const { members } = await threadsData.get(threadID);
+                                savedValue = Object.fromEntries(
+                                        members.map(user => [user.userID, user.nickname])
+                                );
+                                break;
+                        }
+                        case "theme": {
+                                const { threadThemeID } = await threadsData.get(threadID);
+                                savedValue = threadThemeID;
+                                break;
+                        }
+                        case "emoji": {
+                                const { emoji } = await threadsData.get(threadID);
+                                savedValue = emoji;
+                                break;
+                        }
+                }
+
+                data[key] = savedValue;
+                await threadsData.set(threadID, data, "data.antiChangeInfoBox");
+
+                return message.reply(
+                        `${getLang("header")}\n${getLang(`antiChange${key[0].toUpperCase()}${key.slice(1)}On`)}`
+                );
+        },
+
+        onEvent: async function ({ message, event, threadsData, role, api, getLang }) {
+                const { threadID, logMessageType, logMessageData, author } = event;
+
+                const eventMap = {
+                        "log:thread-image": "avatar",
+                        "log:thread-name": "name",
+                        "log:user-nickname": "nickname",
+                        "log:thread-color": "theme",
+                        "log:thread-icon": "emoji"
+                };
+
+                const key = eventMap[logMessageType];
+                if (!key)
+                        return;
+
+                const data = await threadsData.get(threadID, "data.antiChangeInfoBox", {});
+                if (!Object.prototype.hasOwnProperty.call(data, key))
+                        return;
+
+                return async function () {
+                        const botID = api.getCurrentUserID();
+
+                        // Les administrateurs et le bot peuvent modifier les informations.
+                        if (role >= 1 || author === botID) {
+                                switch (key) {
+                                        case "avatar": {
+                                                const imageSrc = logMessageData.url;
+                                                if (!imageSrc) {
+                                                        await threadsData.set(threadID, "REMOVE", "data.antiChangeInfoBox.avatar");
+                                                        return;
+                                                }
+                                                const uploaded = await uploadImgbb(imageSrc);
+                                                await threadsData.set(threadID, uploaded.image.url, "data.antiChangeInfoBox.avatar");
+                                                break;
+                                        }
+                                        case "name":
+                                                await threadsData.set(threadID, logMessageData.name, "data.antiChangeInfoBox.name");
+                                                break;
+                                        case "nickname":
+                                                await threadsData.set(threadID, logMessageData.nickname, `data.antiChangeInfoBox.nickname.${logMessageData.participant_id}`);
+                                                break;
+                                        case "theme":
+                                                await threadsData.set(threadID, logMessageData.theme_id, "data.antiChangeInfoBox.theme");
+                                                break;
+                                        case "emoji":
+                                                await threadsData.set(threadID, logMessageData.thread_icon, "data.antiChangeInfoBox.emoji");
+                                                break;
+                                }
+                                return;
+                        }
+
+                        message.reply(`${getLang("header")}\n${getLang(`antiChange${key[0].toUpperCase()}${key.slice(1)}AlreadyOn`)}`);
+
+                        try {
+                                switch (key) {
+                                        case "avatar":
+                                                if (data.avatar === "REMOVE")
+                                                        return message.reply(getLang("antiChangeAvatarAlreadyOnButMissingAvt"));
+                                                await api.changeGroupImage(await getStreamFromURL(data.avatar), threadID);
+                                                break;
+                                        case "name":
+                                                await api.setTitle(data.name, threadID);
+                                                break;
+                                        case "nickname": {
+                                                const id = logMessageData.participant_id;
+                                                const nickname = data.nickname[id];
+                                                if (nickname !== undefined)
+                                                        await api.changeNickname(nickname, threadID, id);
+                                                break;
+                                        }
+                                        case "theme":
+                                                await api.changeThreadColor(data.theme || "196241301102133", threadID);
+                                                break;
+                                        case "emoji":
+                                                await api.changeThreadEmoji(data.emoji, threadID);
+                                                break;
+                                }
+                        }
+                        catch (error) {
+                                console.error("[antichangeinfobox] Erreur de restauration :", error);
+                        }
+                };
+        }
 };
